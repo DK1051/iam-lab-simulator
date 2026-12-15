@@ -47,11 +47,14 @@ machine fails or is stolen, the entire identity store becomes unavailable or
 compromised. This is not suitable for production environments requiring 
 High Availability (HA) across multiple servers.
 
-### Hardcoded Dashboard Credentials
-The SOC dashboard password is currently stored as a hardcoded string in 
-dashboard.py. In a production environment this would be managed via a secrets 
-manager such as AWS Secrets Manager or HashiCorp Vault — never committed 
-to source code.
+### Dashboard Password and Demo Accounts in Git History
+The SOC dashboard password is now read from the `DASHBOARD_PASSWORD` 
+environment variable. Earlier versions stored it as a hardcoded string in 
+dashboard.py, and an early commit held the demo accounts' passwords in plain 
+text. Those values remain in this repository's git history, so they must be 
+treated as public and never reused. In a production environment secrets would 
+be managed via a secrets manager such as AWS Secrets Manager or HashiCorp 
+Vault — never committed to source code.
 
 ### No Endpoint Protection
 The application currently runs on a local development machine. Physical theft 

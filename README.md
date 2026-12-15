@@ -11,7 +11,7 @@ A security-focused Python application simulating a professional IAM environment.
 ### 1. Identity Lifecycle Management (JML)
 The simulator handles the core phases of a user's lifecycle within an organization:
 * **Joiner:** Automated provisioning via SQLite database migration.
-* **Mover:** Administrative dashboard to change user roles. When a user moves departments, the system automatically triggers a **"Least Privilege"** audit to revoke legacy permissions.
+* **Mover:** Admin menu option to move a user to another department (IAM, HR, Finance, IT). The department is stored in its own column and the user's role is unchanged. The move writes audit log entries that *simulate* revoking the old department's permissions and granting the new one; the lab has no real per-department permissions to revoke.
 * **Leaver:** Instant account deactivation logic that prevents "ghost accounts" from remaining active in the system.
 
 ### 2. Defensive Security Controls
@@ -22,8 +22,8 @@ The simulator handles the core phases of a user's lifecycle within an organizati
 
 ### 3. Authorization & Governance
 * **RBAC (Role-Based Access Control):** Uses a hierarchical permission model defined in `roles.json`.
-* **Role Inheritance:** Supports complex permission structures where administrative roles can inherit permissions from base roles.
-* **Comprehensive Audit Logging:** Every login attempt, administrative change, and access denial is timestamped and recorded in `audit.log` for forensic analysis.
+* **Role Inheritance:** Each role inherits the permissions of the role below it (guest → analyst → admin).
+* **Audit Logging:** Login attempts and administrative changes are timestamped and recorded in `audit.log`. Access decisions (granted or denied) are recorded in `access.log`.
 
 ## 🛠️ Tech Stack
 * **Language:** Python 3.x
@@ -68,9 +68,10 @@ The simulator handles the core phases of a user's lifecycle within an organizati
 
 ## 📊 SOC Dashboard
 ```bash
+   export DASHBOARD_PASSWORD='choose-your-own'
    streamlit run dashboard.py
 ```
-   Access the dashboard at `http://localhost:8501`. Admin password required.
+   Access the dashboard at `http://localhost:8501`. The password is read from the `DASHBOARD_PASSWORD` environment variable; the dashboard stays locked if it is not set.
 
 ## 🔐 Threat Model
 See [THREAT_MODEL.md](THREAT_MODEL.md) for a full breakdown of attacks defended against, known limitations, and production scaling considerations.

@@ -5,22 +5,18 @@ import bcrypt
 import sys
 import re
 import sqlite3
-import logging
-
-# This sets up a file that appends new events at the bottom
-logging.basicConfig(
-    filename='audit.log',
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
 
 # --- 1. SET UP AUDIT LOGGER (Accounting) ---
+# One handler only. Before, the root logger and this logger both wrote to
+# audit.log, so every event appeared twice.
 audit_logger = logging.getLogger('audit_monitor')
-audit_handler = logging.FileHandler('audit.log')
-audit_formatter = logging.Formatter('%(asctime)s - SECURITY - %(message)s')
-audit_handler.setFormatter(audit_formatter)
-audit_logger.addHandler(audit_handler)
+if not audit_logger.handlers:
+    audit_handler = logging.FileHandler('audit.log')
+    audit_formatter = logging.Formatter('%(asctime)s - SECURITY - %(levelname)s - %(message)s')
+    audit_handler.setFormatter(audit_formatter)
+    audit_logger.addHandler(audit_handler)
 audit_logger.setLevel(logging.INFO)
+audit_logger.propagate = False
 
 # --- 2. DATABASE UTILITIES ---
 def get_db_connection():
@@ -36,19 +32,27 @@ def load_users():
     users = [dict(row) for row in cursor.fetchall()]
     conn.close()
     return users
-ALLOWED_COLUMNS = {"failed_attempts", "status", "role"}
+ALLOWED_COLUMNS = {"failed_attempts", "status", "role", "department"}
 def update_user_db(username, updates):
-    """Updates specific fields in the DB using parameterized queries."""
+    """Updates specific fields in the DB using parameterized queries.
+
+    Returns True if a user with that username exists and was updated,
+    False if no such user exists.
+    """
     conn = get_db_connection()
     cursor = conn.cursor()
+    found = False
     for key, value in updates.items():
         if key not in ALLOWED_COLUMNS:
+            conn.close()
             audit_logger.critical(f"SECURITY: Blocked unauthorized column update: {key}")
             raise ValueError(f"Unauthorized column: {key}")
         # Using ? placeholders to prevent SQL Injection
         cursor.execute(f"UPDATE users SET {key} = ? WHERE username = ?", (value, username))
+        found = found or cursor.rowcount > 0
     conn.commit()
     conn.close()
+    return found
 
 # --- 3. DATA & VALIDATION ---
 def load_roles():
@@ -103,7 +107,7 @@ def authenticate(username, password):
             else:
                 # INCORRECT PASS: Update count in DB
                 update_user_db(user['username'], {'failed_attempts': new_attempts})
-                audit_logger.warning(f"FAILED LOGIN: {username}. Attempts remaining: {attempts_left}")
+                audit_logger.warning(f"FAILED LOGIN: User '{username}'. Attempts remaining: {attempts_left}")
                 print(f"Invalid Password. {attempts_left} attempts remaining.")
             return None
 
@@ -130,6 +134,9 @@ def create_user(username, plain_password, role):
     """
     if not is_valid_username(username):
         raise ValueError("Invalid username format.")
+    if role not in load_roles():
+        print(f"❌ Unknown role '{role}'. Valid roles: {', '.join(load_roles())}.")
+        return False
     
     hashed = bcrypt.hashpw(plain_password.encode(), bcrypt.gensalt()).decode()
     
@@ -151,7 +158,9 @@ def create_user(username, plain_password, role):
 
 def unlock_user(username):
     """Resets failed attempts and sets status to active in SQLite."""
-    update_user_db(username, {"failed_attempts": 0, "status": "active"})
+    if not update_user_db(username, {"failed_attempts": 0, "status": "active"}):
+        print(f"❌ No user named '{username}'.")
+        return False
     print(f"🔓 User '{username}' has been reactivated in the database.")
     audit_logger.info(f"ADMIN_ACTION: User '{username}' unlocked by administrator.")
     return True
@@ -271,8 +280,17 @@ def main():
                 target_user = input("Enter username to move: ").strip().lower()
                 new_dept = input("Enter new department (e.g., IAM): ")
                 
-                # 1. Update the Database
-                update_user_db(target_user, {"role": new_dept})
+                # 1. Update the Database.
+                # The department goes in its own column. The role (guest,
+                # analyst, admin) stays as it is: writing the department into
+                # the role column left the moved user with no permissions.
+                new_dept = new_dept.strip()
+                if new_dept not in DEPARTMENT_PERMISSIONS:
+                    print(f"❌ Unknown department '{new_dept}'. Valid: {', '.join(DEPARTMENT_PERMISSIONS)}.")
+                    continue
+                if not update_user_db(target_user, {"department": new_dept}):
+                    print(f"❌ No user named '{target_user}'.")
+                    continue
                 
                 # 2. Trigger the Governance Logic (JML Workflow)
                 handle_mover_transition(target_user, new_dept) 
@@ -289,7 +307,9 @@ def main():
             elif choice == "3":
                 target = input("Enter username to DISABLE: ").strip().lower()
                 # One command to the database replaces the entire loop
-                update_user_db(target, {"status": "disabled"})
+                if not update_user_db(target, {"status": "disabled"}):
+                    print(f"❌ No user named '{target}'.")
+                    continue
                 print(f"🚫 Account '{target}' has been DISABLED in the database.")
                 audit_logger.warning(f"LEAVER_ACTION: Account '{target}' disabled by admin.")
                 continue

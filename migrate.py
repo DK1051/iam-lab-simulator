@@ -1,5 +1,6 @@
 import sqlite3
 import json
+import sys
 
 def migrate():
     # 1. Connect to (or create) the database file
@@ -14,11 +15,18 @@ def migrate():
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL,
             status TEXT NOT NULL,
-            failed_attempts INTEGER DEFAULT 0
+            failed_attempts INTEGER DEFAULT 0,
+            department TEXT
         )
     ''')
 
+    # Databases created before the department column existed get it added here.
+    columns = [row[1] for row in cursor.execute("PRAGMA table_info(users)")]
+    if "department" not in columns:
+        cursor.execute("ALTER TABLE users ADD COLUMN department TEXT")
+
     # 3. Load data from your existing users.json
+    ok = True
     try:
         with open("users.json", "r") as file:
             data = json.load(file)
@@ -46,10 +54,14 @@ def migrate():
     
     except FileNotFoundError:
         print("❌ Error: users.json not found.")
+        ok = False
     except Exception as e:
         print(f"❌ An error occurred: {e}")
+        ok = False
     finally:
         conn.close()
+    return ok
 
 if __name__ == "__main__":
-    migrate()
+    # A failed migration must stop a Docker build instead of passing silently.
+    sys.exit(0 if migrate() else 1)
