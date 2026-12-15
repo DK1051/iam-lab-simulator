@@ -8,10 +8,21 @@ import hmac
 # 1. PAGE SETUP
 st.set_page_config(page_title="IAM SOC Dashboard", page_icon="🔒", layout="wide")
 
+# The dashboard password is read from the environment, never from source code.
+# Set it before starting:  export DASHBOARD_PASSWORD='choose-your-own'
+DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
+
 def check_password():
+    if not DASHBOARD_PASSWORD:
+        st.error(
+            "DASHBOARD_PASSWORD is not set. Set it in the environment and restart "
+            "the dashboard. It stays locked until then."
+        )
+        return False
+
     def password_entered():
         if hmac.compare_digest(
-            st.session_state["dashboard_password"], "Admin@123!"
+            st.session_state["dashboard_password"].encode(), DASHBOARD_PASSWORD.encode()
         ):
             st.session_state["auth_ok"] = True
         else:
